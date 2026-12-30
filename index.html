@@ -1,0 +1,108 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CROU MAN PASS</title>
+<meta name="claude:search" content="Prototype d’application de tickets universitaires pour le restaurant et le transport. On recharge son solde, on achète des tickets à 200 FCFA, aussi par code QR, on encaisse, on contrôle et on consulte un journal. Tickets détachables avec QR code.">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef3ee;--card:#fff;--ink:#12261e;--soft:#52685d;--main:#0f5a41;--on:#fff;--sun:#f2a90f;--bad:#b3261e;--line:#c9d6cc;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1b15;--card:#172a21;--ink:#e8f1ea;--soft:#a3bbae;--main:#5fc79c;--on:#08150f;--bad:#ff9d94;--line:#2e473a;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0e1b15;--card:#172a21;--ink:#e8f1ea;--soft:#a3bbae;--main:#5fc79c;--on:#08150f;--bad:#ff9d94;--line:#2e473a;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 'Bricolage Grotesque',system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:16px}h1{font-weight:800;font-size:2rem;margin:4px 0;color:var(--main)}h2{font-size:1.15rem;margin:22px 0 8px}
+p{margin:6px 0;color:var(--soft)}nav{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:12px 0}
+button,input,select{font:inherit;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 10px;width:100%}
+button{cursor:pointer}.go,nav [aria-pressed=true]{background:var(--main);color:var(--on);border-color:var(--main);font-weight:800}
+nav button{font-size:.74rem;padding:2px}label{display:block;margin:8px 0;font-size:.9rem;color:var(--soft)}
+.row{display:flex;gap:8px;margin:6px 0}.stub{display:flex;background:var(--card);border-left:10px solid var(--sun);border-radius:10px;margin:10px 0;overflow:hidden}
+.stub>div{padding:12px}.stub>div:first-child{flex:1;min-width:0}.stub>.qr{border-left:2px dashed var(--line);background:#fff;padding:10px}
+code{font-size:.8rem;overflow-wrap:anywhere}#msg{min-height:1.4em;font-weight:800;color:var(--main)}#msg.bad{color:var(--bad)}
+li{margin:6px 0;font-size:.9rem}ul{padding-left:18px}
+.card{background:#0f5a41;color:#fff;border-radius:14px;padding:14px;border-bottom:8px solid var(--sun)}.card img{width:64px;height:64px;border-radius:8px}.card .qr{background:#fff;padding:8px;width:100px;margin:8px 0}
+</style></head><body><main>
+<h1>CROU MAN PASS</h1>
+<p>Prototype de démonstration : aucun paiement réel. Un ticket coûte 200 FCFA.</p>
+<nav id="nav"></nav><div id="msg" role="status" aria-live="polite"></div><div id="view"></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+const KEY='crouman1',$=i=>document.getElementById(i);
+const init=()=>({w:{RESTAURANT:0,TRANSPORT:0},tx:[],t:[],log:[],n:1,off:{on:false,q:0}});
+let S;try{S=JSON.parse(localStorage.getItem(KEY))||init()}catch(e){S=init()}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const log=(who,a)=>S.log.unshift({who,a,d:new Date().toLocaleString('fr-FR')});
+function fix(){S.u=S.u||[{n:'Étudiant démo',m:'UMAN-001',w:S.w||{RESTAURANT:0,TRANSPORT:0}}];S.cur=S.cur||0}
+fix();
+const me=()=>S.u[S.cur],wal=o=>(S.u.find(u=>u.n===o)||me()).w;
+const token=()=>{if(!S.k||S.k.u!==S.cur||S.k.exp<Date.now()){S.k={c:code(),u:S.cur,exp:Date.now()+30000};save()}return S.k.c};
+const card=()=>`<div class="card"><div class="row">${me().ph?`<img src="${me().ph}" alt="Photo">`:''}<div><b>CROU MAN PASS</b><br>${esc(me().n)}<br><small>${esc(me().m)}</small></div></div><div class="qr" id="kq" data-c="${token()}"></div><small>Code : <span id="kc">${token()}</span> (change toutes les 30 s)</small></div>`;
+const code=()=>[...crypto.getRandomValues(new Uint8Array(5))].map(b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
+let role='Usager',armed=false,scan=null;
+S.off=S.off||{on:false,q:0};const LIM=10;
+const live=()=>S.pv&&S.pv.exp>Date.now()?S.pv:null;
+const name=s=>s==='RESTAURANT'?'Restaurant':'Transport';
+function say(m,bad){$('msg').textContent=m;$('msg').className=bad?'bad':''}
+function confirmTx(x,who){
+ if(x.st!=='EN_ATTENTE')return;
+ if(x.r){x.st='VALIDE';wal(x.o)[x.s]+=x.r;log(who,`Recharge validée (${x.mode}) : ${x.r} FCFA, solde ${x.s}`);return true}
+ if(x.mode==='SOLDE_WALLET'){if(wal(x.o)[x.s]<x.q*200){x.st='ECHOUE';log(who,'Paiement refusé, solde insuffisant');return false}wal(x.o)[x.s]-=x.q*200}
+ x.st='VALIDE';
+ const exp=x.guest?new Date().setUTCHours(24,0,0,0):Date.now()+365*864e5;
+ for(let i=0;i<x.q;i++)S.t.unshift({c:code(),s:x.s,o:x.o,g:x.guest,st:'DISPONIBLE',exp});
+ log(who,`Paiement validé (${x.mode}) : ${x.q} ticket(s) ${x.s} pour ${x.o}`);return true;
+}
+const newTx=(s,q,mode,o,guest)=>{const x={id:S.n++,s,q,mode,o,guest,st:'EN_ATTENTE'};S.tx.unshift(x);return x};
+const qty=()=>{const q=Number($('q').value);return Number.isInteger(q)&&q>0&&q<=50?q:0};
+const form=`<label>Service<select id="s"><option value="RESTAURANT">Restaurant</option><option value="TRANSPORT">Transport</option></select></label><label>Nombre de tickets (1 à 50)<input id="q" type="number" min="1" max="50" value="5"></label>`;
+function tickets(list){return list.map(k=>{const st=k.st==='DISPONIBLE'&&k.exp<Date.now()?'EXPIRÉ':k.st;return `<div class="stub"><div><b>${k.s==='RESTAURANT'?'Restaurant':'Transport'}</b><p>${esc(k.o)}${k.g?' (pass invité)':''}</p><p>${st}</p><code>${k.c}</code></div>${st==='DISPONIBLE'?`<div class="qr" data-c="${k.c}"></div>`:''}</div>`}).join('')||'<p>Aucun ticket. Faites un premier achat.</p>'}
+const views={
+Usager:()=>`<h2>Ma carte virtuelle</h2><label>Carte affichée<select id="who">${S.u.map((u,i)=>`<option value="${i}"${i===S.cur?' selected':''}>${esc(u.n)}</option>`).join('')}</select></label>${card()}<label>Ma photo<input id="ph" type="file" accept="image/*"></label><details><summary>Créer une carte pour un autre usager</summary><label>Nom et prénom<input id="nn" maxlength="40"></label><label>Matricule<input id="nm" maxlength="20"></label><button data-a="newu">Créer la carte</button></details><h2>Mon solde</h2><p>Restaurant : ${me().w.RESTAURANT} FCFA<br>Transport : ${me().w.TRANSPORT} FCFA</p><h2>Recharger mon solde</h2><label>Solde à recharger<select id="rs"><option value="RESTAURANT">Restaurant</option><option value="TRANSPORT">Transport</option></select></label><label>Montant en FCFA (multiple de 200)<input id="ra" type="number" min="200" max="50000" step="200" value="1000"></label><label>Mobile Money<select id="rm"><option>Wave</option><option>Orange Money</option><option>Moov Money</option><option>MTN MoMo</option></select></label><button class="go" data-a="top">Recharger</button><h2>Acheter par code QR</h2><label>Code affiché par la borne (simulation du scan)<input id="qc" autocomplete="off" value="${live()?live().c:''}"></label><button data-a="qscan">Scanner le code</button>${live()&&scan===live().c?`<p>${live().q} ticket(s) ${name(live().s)} : ${live().q*200} FCFA, payés avec votre solde.</p><button class="go" data-a="qpay">Confirmer et payer</button>`:''}<h2>Acheter</h2>${form}<label>Paiement<select id="m"><option value="MOBILE_MONEY">Mobile Money</option><option value="CARTE">Carte</option><option value="SOLDE_WALLET">Mon solde</option></select></label><button class="go" data-a="buy">Acheter</button>${S.tx.filter(x=>x.st==='EN_ATTENTE').map(x=>`<p>En attente : ${x.r?'recharge de '+x.r:x.q*200} FCFA (${name(x.s)}, ${x.mode}). Simulez la réponse de l’opérateur :</p><div class="row"><button data-a="ok" data-i="${x.id}">Paiement reçu</button><button data-a="ko" data-i="${x.id}">Paiement échoué</button></div>`).join('')}<h2>Mes tickets</h2>${tickets(S.t.filter(k=>k.o===me().n).slice(0,12))}`,
+Borne:()=>`<h2>Borne de vente</h2>${form}<button class="go" data-a="qnew">Afficher le code QR</button>${live()?`<div class="stub"><div><b>${name(live().s)}</b><p>${live().q} ticket(s), ${live().q*200} FCFA</p><p>Valable 3 minutes, une seule fois</p><code>${live().c}</code></div><div class="qr" data-c="${live().c}"></div></div>`:'<p>Aucun code actif.</p>'}`,
+Caissier:()=>`<h2>Encaisser en espèces</h2><label>Nom du visiteur (vide pour le titulaire de la carte active)<input id="v" maxlength="40"></label>${form}<button class="go" data-a="cash">Encaisser et générer</button><h2>Débiter une carte</h2><p>L’étudiant montre le QR de sa carte. Le service et le nombre ci-dessus s’appliquent.</p><label>Code de la carte (simulation du scan)<input id="kk" value="${S.k&&S.k.exp>Date.now()?S.k.c:''}" autocomplete="off"></label><button class="go" data-a="debit">Scanner et débiter</button><h2>Mon QR de vente</h2><p>L’étudiant le scanne depuis son application.</p><button data-a="qnew">Afficher mon QR</button>${live()?`<div class="stub"><div><b>${name(live().s)}</b><p>${live().q} ticket(s), ${live().q*200} FCFA</p><code>${live().c}</code></div><div class="qr" data-c="${live().c}"></div></div>`:''}<h2>Mode hors ligne</h2><p>${S.off.on?'Réseau coupé. Ventes à synchroniser : '+S.off.q+' sur '+LIM+' maximum.':'Réseau actif.'}</p><button data-a="net">${S.off.on?'Réseau revenu : synchroniser':'Simuler une coupure de réseau'}</button><h2>Derniers pass invités</h2>${tickets(S.t.filter(k=>k.g).slice(0,4))}`,
+Contrôle:()=>`<h2>Scan au comptoir</h2><p>Un seul scan, avant de servir. Le ticket est aussitôt consommé, sans autre contrôle à la sortie.</p><label>Service contrôlé<select id="s"><option value="RESTAURANT">Restaurant</option><option value="TRANSPORT">Transport</option></select></label><label>Code du ticket<input id="c" list="codes" autocomplete="off"></label><datalist id="codes">${S.t.filter(k=>k.st==='DISPONIBLE').slice(0,20).map(k=>`<option value="${k.c}">`).join('')}</datalist><button class="go" data-a="scan">Scanner le ticket</button>`,
+Admin:()=>`<h2>Résumé</h2><p>Encaissé en espèces : ${S.tx.filter(x=>x.st==='VALIDE'&&x.mode==='ESPECES').reduce((a,x)=>a+x.q*200,0)} FCFA<br>Tickets utilisés : ${S.t.filter(k=>k.st==='UTILISE').length}</p><h2>Rembourser un ticket</h2><label>Code<input id="c"></label><button data-a="refund">Rembourser sur son solde</button><h2>Journal</h2><ul>${S.log.slice(0,30).map(l=>`<li><b>${l.who}</b> : ${esc(l.a)}<br><small>${l.d}</small></li>`).join('')||'<li>Aucune action enregistrée.</li>'}</ul><button data-a="reset">${armed?'Confirmer l’effacement':'Effacer les données de démonstration'}</button>`
+};
+function render(){
+ $('nav').innerHTML=Object.keys(views).map(r=>`<button data-r="${r}" aria-pressed="${r===role}">${r}</button>`).join('');
+ $('view').innerHTML=views[role]();
+ if(window.QRCode)document.querySelectorAll('.qr[data-c]').forEach(e=>new QRCode(e,{text:e.dataset.c,width:84,height:84}));
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.r){role=b.dataset.r;armed=false;say('');return render()}
+ const a=b.dataset.a;say('');
+ if(a==='buy'||a==='cash'){
+  const q=qty();if(!q)return say('Entrez un nombre entier de 1 à 50.',1);
+  if(a==='buy'){const x=newTx($('s').value,q,$('m').value,me().n,false);log('Usager',`Achat lancé : ${q*200} FCFA`);
+   if(x.mode==='SOLDE_WALLET')confirmTx(x,'Usager')?say('Tickets générés.'):say('Solde insuffisant.',1);else say('Achat en attente de confirmation.')}
+  else{if(S.off.on&&S.off.q>=LIM)return say('Limite hors ligne atteinte. Synchronisez avant de vendre.',1);const n=$('v').value.trim();confirmTx(newTx($('s').value,q,'ESPECES',n||me().n,!!n),'Caissier');if(S.off.on){S.off.q++;log('Caissier','Vente faite hors ligne, à synchroniser')}say(`${q*200} FCFA encaissés, ${q} ticket(s) générés${S.off.on?' hors ligne':''}.`)}
+ }
+ if(a==='top'){const m=Number($('ra').value);if(!Number.isInteger(m)||m<200||m>50000||m%200)return say('Montant : un multiple de 200, de 200 à 50 000 FCFA.',1);
+  const x=newTx($('rs').value,0,$('rm').value,me().n,false);x.r=m;log('Usager',`Recharge demandée : ${m} FCFA via ${x.mode}`);say('Recharge en attente de confirmation (voir sous le bouton Acheter).')}
+ if(a==='net'){if(S.off.on){log('Système',`Synchronisation : ${S.off.q} vente(s) envoyée(s)`);say(S.off.q+' vente(s) synchronisée(s).');S.off={on:false,q:0}}else{S.off.on=true;say('Réseau coupé (simulation).')}}
+ if(a==='newu'){const n=$('nn').value.trim(),m=$('nm').value.trim();if(!n||!m)return say('Entrez le nom et le matricule.',1);if(S.u.some(u=>u.n===n||u.m===m))return say('Ce nom ou ce matricule existe déjà.',1);S.u.push({n,m,w:{RESTAURANT:0,TRANSPORT:0}});S.cur=S.u.length-1;log('Admin',`Carte créée : ${m}`);say('Carte créée.')}
+ if(a==='debit'){const q=qty(),k=S.k;if(!q)return say('Entrez un nombre entier de 1 à 50.',1);if(!k||k.exp<Date.now()||$('kk').value.trim().toUpperCase()!==k.c)return say('Code de carte inconnu ou expiré.',1);
+  const u=S.u[k.u],s=$('s').value,m=q*200;if(u.w[s]<m)return say('Solde insuffisant sur cette carte.',1);
+  if(S.off.on){S.off.c=S.off.c||{};if(S.off.q>=LIM||(S.off.c[u.m]||0)+m>1000)return say('Plafond hors ligne atteint (1 000 FCFA par carte).',1);S.off.c[u.m]=(S.off.c[u.m]||0)+m;S.off.q++}
+  confirmTx(newTx(s,q,'SOLDE_WALLET',u.n,false),'Caissier');S.k=null;say(`${m} FCFA débités, ${q} ticket(s) pour ${u.n}.`)}
+ if(a==='qnew'){const q=qty();if(!q)return say('Entrez un nombre entier de 1 à 50.',1);S.pv={c:code(),s:$('s').value,q,exp:Date.now()+180000};scan=null;say('Code prêt. Passez dans l’espace Usager.')}
+ if(a==='qscan'){const p=live();if(!p||$('qc').value.trim().toUpperCase()!==p.c)return say('Code inconnu, déjà utilisé ou expiré.',1);scan=p.c}
+ if(a==='qpay'){const p=live();if(!p||p.c!==scan)return say('Ce code a expiré. Demandez-en un nouveau.',1);
+  if(!confirmTx(newTx(p.s,p.q,'SOLDE_WALLET',me().n,false),'Usager')){save();return say('Solde insuffisant. Rechargez puis réessayez.',1)}S.pv=null;scan=null;say('Payé. Vos tickets sont dans « Mes tickets ».')}
+ if(a==='ok'||a==='ko'){const x=S.tx.find(x=>x.id==b.dataset.i);if(a==='ok'){confirmTx(x,'Système');say(x.r?'Recharge confirmée, solde crédité.':'Paiement confirmé, tickets générés.')}else{x.st='ECHOUE';log('Système','Paiement échoué, aucun ticket');say('Paiement échoué. Aucun ticket généré.',1)}}
+ if(a==='scan'){const k=S.t.find(k=>k.c===$('c').value.trim().toUpperCase());
+  const r=!k?'Code inconnu':k.s!==$('s').value?'Mauvais service':k.st!=='DISPONIBLE'?'Refusé : ticket '+k.st:k.exp<Date.now()?'Ticket expiré':'';
+  if(!r)k.st='UTILISE';log('Contrôle',r?`Scan refusé : ${r}`:`Ticket ${k.c} validé`);save();render();return say(r||('Accepté : '+(k.s==='TRANSPORT'?'laissez monter.':'servez le plateau.')+' Ticket consommé, déchirez-le s’il est imprimé.'),!!r)}
+ if(a==='refund'){const k=S.t.find(k=>k.c===$('c').value.trim().toUpperCase());
+  if(!k||k.st!=='DISPONIBLE'||k.g||k.exp<Date.now())return say('Ce ticket n’est pas remboursable.',1);
+  k.st='ANNULE';wal(k.o)[k.s]+=200;log('Admin',`Ticket ${k.c} remboursé`);say('200 FCFA crédités sur le solde.')}
+ if(a==='reset'){if(armed){S=init();fix();armed=false;say('Données effacées.')}else armed=true}
+ save();render();
+});
+document.addEventListener('change',e=>{
+ if(e.target.id==='who'){S.cur=+e.target.value;scan=null;say('');save();render()}
+ if(e.target.id==='ph'&&e.target.files[0]){const i=new Image(),url=URL.createObjectURL(e.target.files[0]);i.onload=()=>{const c=document.createElement('canvas'),d=Math.min(i.width,i.height);c.width=c.height=96;c.getContext('2d').drawImage(i,(i.width-d)/2,(i.height-d)/2,d,d,0,0,96,96);me().ph=c.toDataURL('image/jpeg',.8);URL.revokeObjectURL(url);save();render()};i.onerror=()=>say('Image illisible.',1);i.src=url}
+});
+setInterval(()=>{const e=$('kq');if(!e)return;const c=token();if(e.dataset.c!==c){e.dataset.c=c;$('kc').textContent=c;e.innerHTML='';if(window.QRCode)new QRCode(e,{text:c,width:84,height:84})}},1000);
+render();
+</script></body></html>
